@@ -1188,9 +1188,24 @@ const tetherScript = `
       + '<rect x="5.15" y="2.15" width="5.7" height="11.7" rx="1.6"/><path d="M7.1 11.6h1.8" stroke-linecap="round"/></svg>'
   }
 
+  // 按钮挂进客户端半边(lib/client.js)注册的插槽锚点,而不是直接塞进 React
+  // 的容器:锚点是 React 托管的正式条目,它重新提交这块 DOM 时不会带走
+  // 锚点里的子节点。锚点不在(旧宿主没有客户端半边)时退回插槽,行为不变。
+  function hostsTarget() {
+    var anchor = document.querySelector('[data-dsh-tether="footer-anchor"]')
+    if (anchor) return anchor
+    return document.querySelector('[data-slot="sidebar.footer.action"]')
+  }
+
   function mountHostsTrigger() {
-    var slot = document.querySelector('[data-slot="sidebar.footer.action"]')
-    if (!slot || slot.querySelector('[data-dsh-tether="hosts-trigger"]')) return
+    var target = hostsTarget()
+    if (!target) return
+    // 锚点比按钮晚到时把已有节点搬进去,而不是再建一个
+    var existing = document.querySelector('[data-dsh-tether="hosts-row"]')
+    if (existing) {
+      if (existing.parentNode !== target) target.append(existing)
+      return
+    }
     var reference = hostsReference()
     var row = document.createElement('div')
     row.setAttribute('data-dsh-tether', 'hosts-row')
@@ -1210,7 +1225,7 @@ const tetherScript = `
       else showPairing()
     })
     row.append(button)
-    slot.append(row)
+    target.append(row)
     if (reference === null) {
       ensureFallbackStyle()
     } else {
