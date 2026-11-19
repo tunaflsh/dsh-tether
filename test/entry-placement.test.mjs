@@ -37,11 +37,13 @@ function loadClient(entry) {
   vm.runInContext(readFileSync(CLIENT, 'utf8'), sandbox, { filename: 'lib/client.js' })
   assert.equal(registrations.length, 1)
   const React = createReact()
+  const MenuItemButton = function MenuItemButton() {}
   const exp = registrations[0].factory((specifier) => {
     if (specifier === 'react') return React
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return { MenuItemButton }
     throw new Error(`unexpected require: ${specifier}`)
   })
-  return { exp, sandbox, React }
+  return { exp, sandbox, React, MenuItemButton }
 }
 
 function applyClient(exp) {
@@ -81,23 +83,21 @@ test('missing config falls back to the footer', () => {
 })
 
 test('panel mode registers a More-menu row and opens through the script global', () => {
-  const { exp, sandbox, React } = loadClient('panel')
+  const { exp, sandbox, MenuItemButton } = loadClient('panel')
   const { injected, registered } = applyClient(exp)
   assert.equal(injected, 'sidebar.panellist.actions')
   assert.equal(registered.options.id, 'tether-hosts')
   assert.equal(typeof registered.options.order, 'number')
 
-  React.createElement = ((original) => (type, props, ...children) => original(type, props, ...children))(React.createElement)
   const node = registered.component({ onDismiss: () => { sandbox.dismissed = true } })
-  assert.equal(node.type, React.Fragment)
-  const button = node.children.find((child) => child.type === 'button')
-  assert.equal(button.props.role, 'menuitem')
-  assert.equal(button.props['data-dsh-tether'], 'menu-row')
-  assert.match(button.props.className, /dsh-tether-menu-row/)
+  assert.equal(node.type, MenuItemButton)
+  assert.equal(node.props['data-dsh-tether'], 'menu-row')
+  assert.equal(node.props.icon.type, 'svg')
+  assert.equal(node.children[0], 'Connect a phone')
 
   let opened = 0
   sandbox.__DSH_TETHER_OPEN__ = () => { opened += 1 }
-  button.props.onClick()
+  node.props.onSelect()
   assert.equal(opened, 1)
   assert.equal(sandbox.dismissed, true)
 })
