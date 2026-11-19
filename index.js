@@ -167,8 +167,8 @@ async function mountBrowsePicker(ctx) {
 }
 
 /** 与 sidecar 无关的部分:窄屏适配注入,以及手机上看配置文件的路由 */
-function applyUi(ctx) {
-  mountTetherUi(ctx)
+function applyUi(ctx, config) {
+  mountTetherUi(ctx, config)
   void mountBrowsePicker(ctx)
 
   // 「打开配置文件」在宿主机桌面开编辑器,手机上按了毫无反应。这条路由把同一份
@@ -224,15 +224,26 @@ function relayUrls(value) {
 }
 
 /**
+ * config.entry:入口放哪。`footer` = 侧栏底部插槽(默认),`panel` = 侧栏「更多」
+ * 面板菜单里的一行。面板菜单的行不参与侧栏 pin,所以选 `panel` 时不会在侧栏
+ * 多出一行。认不出的值退回默认,不因为写错一个词就整块入口消失。
+ * @param {unknown} value
+ * @returns {'footer' | 'panel'}
+ */
+function uiEntry(value) {
+  return value === 'panel' ? 'panel' : 'footer'
+}
+
+/**
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{hostBinary?: string, pair?: boolean, sidecar?: boolean, relayUrls?: string | string[]}} [config]
+ * @param {{hostBinary?: string, pair?: boolean, sidecar?: boolean, relayUrls?: string | string[], entry?: 'footer' | 'panel'}} [config]
  */
 function apply(ctx, config = {}) {
   // 手机 App 的本地模式:dsh 就跑在手机上,没有远端也没有配对,只要窄屏适配与
   // 目录选择器替换(patch 里那两条)。侧栏底部的按钮在 iframe 里照样出现,它把
   // 「打开主机页」交给外层 App,与远程模式一致。
   if (config.sidecar === false) {
-    applyUi(ctx)
+    applyUi(ctx, config)
     return
   }
   const binary = config.hostBinary ?? resolveHostBinary()
@@ -365,7 +376,7 @@ function apply(ctx, config = {}) {
     }
   })
 
-  applyUi(ctx)
+  applyUi(ctx, config)
 
   // 会话 → 最后一条消息是从哪端发的('phone' | 'desktop')。dsh 服务端分不出请求
   // 来自哪个浏览器(所有已认证浏览器共用一个 peer,prompt 记录里也没有来源),只有
@@ -584,10 +595,13 @@ function apply(ctx, config = {}) {
  * 判据是能力(collectIndexInjections 在不在)而不是版本号。两条只走一条:同一份文本
  * 注两遍没有意义,样式和监听器都会多一份。
  */
-function mountTetherUi(ctx) {
+function mountTetherUi(ctx, config) {
   if (typeof ctx.webServer.collectIndexInjections === 'function') {
     ctx.effect(() =>
       ctx.on('webserver/index-inject', (table) => {
+        // 客户端半边和注入脚本都从这一行读入口位置;它必须先于脚本落下。
+        // 全局行在两侧渲染器里都支持(index.html 内联赋值 / boot 逐行建元素)。
+        table.push({ kind: 'global', name: '__DSH_TETHER_UI__', value: { entry: uiEntry(config?.entry) } })
         table.push({ kind: 'style', text: tetherCss })
         table.push({ kind: 'script', placement: 'head', text: tetherScript })
       }),
@@ -903,6 +917,20 @@ const tetherScript = `
   // 「主机」入口,功能不丢)。
   var inApp = !!window.__DSH_TETHER_APP__
 
+  // 客户端半边(lib/client.js)的入口行点击时回到这里:手机 App 里切到 App
+  // 自己的主机页,电脑上出示配对串/功能页。面板模式只有这一条路;footer
+  // 模式里旧版 DOM 按钮也仍走自己的点击处理。
+  window.__DSH_TETHER_OPEN__ = function () {
+    if (inApp) window.parent.postMessage({ type: 'dsh-tether:open-hosts' }, '*')
+    else showPairing()
+  }
+  // 入口放「更多」面板时,侧栏底部不再挂按钮;位置由 Host 注入的全局行决定,
+  // 它和本脚本同一张注入表、排在前面。
+  function entryInPanel() {
+    var ui = window.__DSH_TETHER_UI__
+    return !!ui && ui.entry === 'panel'
+  }
+
   // 已配对手机列表。白名单每条都持有访问权,而手机重装 App 会换身份密钥,
   // 旧条目就此变成没人认识的常驻凭证——这里是撤销它们的地方。
   function devicesBlock(t, slim) {
@@ -1198,6 +1226,7 @@ const tetherScript = `
   }
 
   function mountHostsTrigger() {
+    if (entryInPanel()) return
     var target = hostsTarget()
     if (!target) return
     // 锚点比按钮晚到时把已有节点搬进去,而不是再建一个

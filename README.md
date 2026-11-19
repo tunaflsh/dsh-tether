@@ -190,6 +190,19 @@ Yes, from 0.1.31. By default the public relays run by iroh's makers (n0) are use
 
 Known limits: the phone still finds the computer through iroh's address lookup (`dns.iroh.link`), which does not go through your relay, and the case where the public relays are entirely unreachable from the phone has not been tested. To test the relay path on its own, set `DSH_TETHER_RELAY_ONLY=1` on both ends to turn off hole-punching (the computer-side sidecar and `phone-sim` only).
 
+### Can I move the "Connect a phone" entry out of the sidebar foot?
+
+Yes. By default the entry sits in the sidebar foot (`sidebar.footer.action`). Set `entry: panel` in the plugin config to put it in the sidebar's **More** panel menu instead. That list has no pin state, so no row is added to the sidebar itself.
+
+```yaml
+- id: dsh-tether
+  name: dsh-plugin-tether
+  config:
+    entry: panel
+```
+
+Restart dsh. Any value other than `panel` keeps the foot. Both places open the same pairing/devices page.
+
 ### Is there an iOS app?
 
 A beta. Every release ships an unsigned IPA; sign it yourself with AltStore, Sideloadly or similar (a free Apple ID expires after 7 days). It is built only in CI and this project has never run it on a real device. Local mode is Android-only, because iOS forbids child processes.

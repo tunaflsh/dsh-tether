@@ -197,6 +197,19 @@ dsh plugin --profile web add .
 
 已知限制:手机仍要靠 iroh 的地址查询服务(`dns.iroh.link`)找到电脑,这一步不经过你的 relay;公共 relay 在手机那边整个不可达时的情况还没验证过。想单独验 relay 这条路,两端都设环境变量 `DSH_TETHER_RELAY_ONLY=1` 可以关掉打洞、只走 relay(仅限电脑端 sidecar 与 `phone-sim`)。
 
+### 能把「连接手机」入口从侧栏底部挪走吗?
+
+可以。默认入口在侧栏底部(`sidebar.footer.action`)。插件 config 里写 `entry: panel`,就改成侧栏「更多」面板菜单里的一行——那个列表没有 pin,所以侧栏本身不会多出常驻的一行。
+
+```yaml
+- id: dsh-tether
+  name: dsh-plugin-tether
+  config:
+    entry: panel
+```
+
+重启 dsh 生效。除 `panel` 以外的值都按底部入口处理。两处打开的是同一个配对/设备页。
+
 ### 有 iOS 版吗?
 
 有,测试版。每个 Release 都带未签名的 ipa,用 AltStore、Sideloadly 一类工具自签安装(免费 Apple ID 签出来的 7 天过期)。它只在 CI 上构建,本项目没有在真机上跑过。本地模式只有 Android 有,iOS 禁止子进程。
