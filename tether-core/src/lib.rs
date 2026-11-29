@@ -290,12 +290,21 @@ pub async fn read_request_head<R: AsyncRead + Unpin>(recv: &mut R) -> Result<Str
 /// Origin 只在本来就是回环时才改写——它与 Host 的差异纯粹是代理搬家造成的;
 /// 非回环的 Origin(手机浏览器里的恶意页面打手机本地端口)原样放行,让 dsh
 /// 自己的跨站栅栏照旧拒绝。
+///
+/// Sec-Fetch-Site 同理只在导航上改写:手机 App 把 dsh 界面装在自己页面的 iframe
+/// 里(页面 origin 是 tauri.localhost),浏览器给这次导航打的是 cross-site;代理
+/// 已经把 Host/Origin 指到 dsh 自己的 authority,原标记描述的关系不存在了,照搬
+/// 会让 dsh 的浏览器栅栏在验 cookie 之前先把整页拒成 403。普通 fetch 的
+/// cross-site 不动,dsh 对手机浏览器里跨站请求的拦截保持原样。
 pub fn rewrite_request_head(head: &str, auth: &ProxyAuth) -> String {
     let head = head.strip_suffix("\r\n\r\n").unwrap_or(head);
     let mut lines = head.split("\r\n");
     let request_line = lines.next().unwrap_or_default();
     let headers: Vec<&str> = lines.collect();
     let upgrade = headers.iter().any(|l| header_value(l, "upgrade").is_some());
+    let navigation = headers
+        .iter()
+        .any(|l| header_value(l, "sec-fetch-mode").is_some_and(|v| v.eq_ignore_ascii_case("navigate")));
     let mut out = String::with_capacity(head.len() + 128);
     out.push_str(request_line);
     out.push_str("\r\n");
@@ -308,6 +317,13 @@ pub fn rewrite_request_head(head: &str, auth: &ProxyAuth) -> String {
             match rewrite_origin(origin, &auth.authority) {
                 Some(rewritten) => out.push_str(&rewritten),
                 None => out.push_str(origin),
+            }
+        } else if let Some(site) = header_value(line, "sec-fetch-site") {
+            out.push_str("sec-fetch-site: ");
+            if navigation && site.eq_ignore_ascii_case("cross-site") {
+                out.push_str("none");
+            } else {
+                out.push_str(site);
             }
         } else if !upgrade
             && (header_value(line, "connection").is_some()
@@ -411,6 +427,28 @@ mod tests {
         assert_eq!(rewrite_origin("http://evil.example", "127.0.0.1:18000"), None);
         assert_eq!(rewrite_origin("https://127.0.0.1:39411", "127.0.0.1:18000"), None);
         assert_eq!(rewrite_origin("null", "127.0.0.1:18000"), None);
+    }
+
+    #[test]
+    fn 跨站iframe导航改写为none_普通跨站fetch原样() {
+        let nav = "GET / HTTP/1.1\r\nHost: 127.0.0.1:39411\r\n\
+            Sec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: iframe\r\n\
+            Referer: http://tauri.localhost/\r\n\r\n";
+        let out = rewrite_request_head(nav, &auth());
+        assert!(out.contains("sec-fetch-site: none\r\n"), "{out}");
+        assert!(out.contains("Sec-Fetch-Dest: iframe\r\n"), "其余头原样保留: {out}");
+        assert!(out.contains("host: 127.0.0.1:18000\r\n"), "{out}");
+
+        let fetch = "POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:39411\r\n\
+            Origin: http://127.0.0.1:39411\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: cors\r\n\r\n";
+        let out = rewrite_request_head(fetch, &auth());
+        assert!(out.contains("sec-fetch-site: cross-site\r\n"), "fetch 的跨站标记留给 dsh 拦: {out}");
+
+        // 同站导航本来就过得去,不改写
+        let same = "GET / HTTP/1.1\r\nHost: 127.0.0.1:39411\r\n\
+            Sec-Fetch-Site: same-site\r\nSec-Fetch-Mode: navigate\r\n\r\n";
+        let out = rewrite_request_head(same, &auth());
+        assert!(out.contains("sec-fetch-site: same-site\r\n"), "{out}");
     }
 
     #[test]
